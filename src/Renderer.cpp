@@ -531,7 +531,7 @@ void Renderer::drawLastUpdated(size_t x, size_t y, int8_t timeZone)
     std::tie(txtW, txtH) = getTextDimensions(LastUpdated.data());
     mDisplay.setCursor(x, y + txtH);
     mDisplay.println("last updated:");
-    static constexpr size_t textMarginY = 10;
+    static constexpr size_t textMarginY = 1;
     mDisplay.setCursor(x, y + (txtH * 2) + textMarginY);
     log_d("mLastUpdated: %s", LastUpdated.data());
     mDisplay.println(LastUpdated.data());

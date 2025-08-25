@@ -27,6 +27,8 @@ Network::Network(const environment::Network& networkInfo)
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     mEventId = WiFi.onEvent(handleWiFiEvent);
+    // Waiting improves reliability of first connection attempt
+    delay(2000);
     WiFi.begin(networkInfo.ssid, networkInfo.pass);
     connectionActive = true;
     waitForConnection(cSecondsPerMinute);
@@ -56,18 +58,19 @@ bool Network::isConnected()
 
 bool Network::waitForConnection(const uint8_t waitTimeSec)
 {
+    size_t delayMs = 1000;
     log_i("Waiting for WIFI connection");
-    for (uint8_t seconds = 0; seconds < waitTimeSec; seconds++) {
+    auto startTime = esp_timer_get_time();
+    while (esp_timer_get_time() < startTime * cMicrosecondPerSecond) {
         if (isConnected())
         {
             log_i(" success");
             return true;
         }
-        if (seconds % 10 == 0)
-        {
-            log_d(" status: %d ", WiFi.status());
-        }
-        delay(1000);
+        log_d(" status: %d  rssi: %u dBm", WiFi.status(), WiFi.RSSI());
+        delay(delayMs);
+        // Increase delay by 1s per attempt
+        delayMs += 1000;
     }
     log_w(" failure");
     return false;
@@ -77,6 +80,7 @@ bool Network::getApiResponse(JsonDocument& apiResponse, const std::string& url)
 {
     if (!isConnected())
     {
+        log_w("Connection offline while getting API response. Reconnecting...");
         bool success = waitForConnection(15);
         if (!success)
         {
