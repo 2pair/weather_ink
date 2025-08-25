@@ -14,7 +14,7 @@
 #include "UserConfig.h"
 
 
-using namespace environment; 
+using namespace environment;
 
 void environment::setDefaultEnvironment(Environment& env)
 {

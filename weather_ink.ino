@@ -12,6 +12,7 @@
 #include <ArduinoJson.h>
 
 #include "src/Environment.h"
+#include "src/Logger.h"
 #include "src/Weather.h"
 #include "src/WeatherProvider/OpenWeatherMap.h"
 #include "src/WeatherProvider/WeatherApi.h"
@@ -27,6 +28,8 @@ constexpr auto cButtonPin = GPIO_NUM_36;
 constexpr uint32_t cMinSleepTimeSecs = 15;
 
 Inkplate gDisplay(INKPLATE_3BIT);
+logger::Logger gLogger = logger::Logger(gDisplay);
+logger::Logger* gpLogger = &gLogger;
 RTC_NOINIT_ATTR environment::Environment gEnv;
 RTC_NOINIT_ATTR weather::Weather gWeather(gDisplay);
 // Stores if the MCU was restarted by our ISR so that
@@ -46,6 +49,10 @@ void setup()
     // Very long initial timeout to safeguard against program hanging at any point
     esp_task_wdt_init(4 * cSecondsPerMinute, true);
     enableLoopWDT();
+
+    gLogger.setLogFile(logger::cLogFileName);
+    gLogger.enableLogFile(true);
+
     pinMode(cButtonPin,INPUT_PULLUP);
     log_d("gInterruptReset is %x", gInterruptReset);
     if (gInterruptReset == cInterruptResetCode) {
@@ -100,6 +107,21 @@ void loop()
     {
         draw(gWeather);
     }
+    /*
+    log_d("Experimental write");
+    gDisplay.setDisplayMode(INKPLATE_1BIT);
+    log_d("changed display mode");
+    delay(2000);
+    renderer::Renderer renderer(gDisplay);
+    log_d("created new renderer");
+    delay(2000);
+    renderer.drawClock(5, 750, gWeather.getDailyWeather(0).timeZone);
+    log_d("added clock data to buffer");
+    delay(2000);
+    gDisplay.partialUpdate();
+    log_d("partial update completed");
+    delay(2000);
+    */
     log_d("Now sleeping for %u seconds (%u minutes)...", sleepTimeSecs, (sleepTimeSecs / cSecondsPerMinute));
     // pause to finish writing
     delay(10);
