@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=6.0.0"
+  solderedelectronics/inkplate: ">=1.0.0"
+  bblanchon/arduinojson: "^7.0.4"

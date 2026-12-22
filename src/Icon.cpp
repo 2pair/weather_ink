@@ -23,34 +23,19 @@ Icon::Icon(Inkplate& display, const std::string&  iconName)
     sdcard::SdCard sdCard(mDisplay);
 
     // get icon sizes and validate icon exists
-    File srcDir, pixDir;
     std::string fileName;
-    srcDir.open(cIconsDir.c_str());
-    srcDir.rewindDirectory();
-    while(true) {
-        pixDir = srcDir.openNextFile(O_RDONLY);
-        if (!pixDir)
-        {
-            // No more items in directory
-            break;
-        }
-        if (!pixDir.isDir())
-        {
-            continue;
-        }
-        std::string newFileName = sdCard.findFileWithPrefix(pixDir, mIconName);
+    for (const std::string& pixelDirName : sdCard.listSubdirectories(cIconsDir)) {
+        std::string newFileName = sdCard.findFileWithPrefix(
+            cIconsDir + "/" + pixelDirName, mIconName
+        );
         if (newFileName.empty())
         {
             continue;
         }
         fileName = newFileName;
-        std::array<char, 16> currentDirName;
-        pixDir.getName(currentDirName.data(), currentDirName.size());
-        mIconSizes.emplace_back(std::stoi(currentDirName.data()));
+        mIconSizes.emplace_back(std::stoi(pixelDirName));
         mExists = true;
-        pixDir.close();
     }
-    srcDir.close();
     if (mIconSizes.empty())
     {
         log_d("No icon directory contained an icon with name '%s'", iconName.c_str());
@@ -117,7 +102,7 @@ void Icon::draw(size_t x, size_t y, size_t size)
         return;
     }
     log_i("drawing icon %s", iconPath.c_str());
-    mDisplay.drawImage(iconPath.c_str(), x, y, true, false);
+    mDisplay.image.draw(iconPath.c_str(), x, y, true, false);
 }
 
 void Icon::drawCentered(size_t x, size_t y, size_t size)

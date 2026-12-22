@@ -1,21 +1,40 @@
 #include "SdCard.h"
 
+#include <dirent.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <string>
 #include <vector>
 
 #include <Inkplate.h>
 #include <ArduinoJson.h>
-
+#include <esp32-hal-log.h>
 
 using namespace sdcard;
+
+namespace {
+
+// Project paths are relative ("/env.json"); the Inkplate component mounts the
+// card's FAT volume under this VFS prefix.
+std::string mountPath(Inkplate& display, const std::string& path)
+{
+    if (path.empty() || path[0] == '/')
+    {
+        return std::string(display.getMountPoint()) + path;
+    }
+    return std::string(display.getMountPoint()) + "/" + path;
+}
+
+} // namespace
 
 
 SdCard::SdCard(Inkplate& display)
     :   mDisplay(display),
-        mInitialized(false),
-        mFileSystem(display.getSdFat())
+        mInitialized(false)
 {
-    mInitialized = static_cast<bool>(display.sdCardInit());
+    mInitialized = (mDisplay.sdCardInit() == ESP_OK);
     if (!mInitialized)
     {
         log_e("SD Card Initialization Failure");
@@ -26,78 +45,71 @@ SdCard::~SdCard()
 {
     for (auto& filePair : mOpenFiles)
     {
-        filePair.second.close();
+        fclose(filePair.second);
     }
+    mOpenFiles.clear();
     sleep(mDisplay);
 }
 
 void SdCard::sleep(Inkplate& display)
 {
-    display.getSPIptr()->end();
     display.sdCardSleep();
 }
 
 std::string SdCard::findFileWithPrefix(const std::string& dirPath, const std::string& prefix)
 {
-    bool success;
-    std::string path;
-    if (*dirPath.begin() != '/') {
-        path += '/';
-    }
-    path += dirPath;
-
-    if (!mFileSystem.exists(path.c_str()))
-    {
-        log_w("Could not find file. File's path (%s) does not exist", path.c_str());
-        return std::string();
-    }
-
-
-    File dir;
-    success = dir.open(path.c_str(), O_RDONLY);
-    if (!success)
-    {
-        log_w("Failed to attach fh to directory %s", path.c_str());
-        return std::string();
-    }
-    return findFileWithPrefix(dir, prefix);
-}
-
-std::string SdCard::findFileWithPrefix(File dir, const std::string& prefix)
-{
-    File file;
-    std::array<char, 16> currentDirName;
-    dir.getName(currentDirName.data(), currentDirName.size());
-    auto pixelSize = currentDirName.data();
-    // prefix length + _ + pixels + . + extension + \0 (assumes ext max of 4 char)
-    size_t iconNameLength = prefix.size() + 1 + currentDirName.size() + 6;
-    std::string baseName = prefix + "_" + pixelSize;
     std::string foundName;
-    while(file.openNext(&dir, O_RDONLY))
+    DIR* dir = opendir(mountPath(mDisplay, dirPath).c_str());
+    if (dir == nullptr)
     {
-        std::string candidateFilename(iconNameLength, '\0');
-        if (
-            file.getName(&candidateFilename[0], candidateFilename.size()) &&
-            candidateFilename.rfind(prefix, 0) != std::string::npos
-        )
+        log_w("Could not open directory %s", dirPath.c_str());
+        return foundName;
+    }
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr)
+    {
+        std::string entryName(entry->d_name);
+        if (entryName.rfind(prefix, 0) == 0)
         {
-            foundName = candidateFilename;
-        }
-
-        file.close();
-        if (!foundName.empty())
-        {
+            foundName = entryName;
             break;
         }
     }
-    dir.close();
+    closedir(dir);
     if (foundName.empty())
     {
-        log_d("No file exists with prefix %s in dir %s", prefix.c_str(), currentDirName.data());
+        log_d("No file exists with prefix %s in dir %s", prefix.c_str(), dirPath.c_str());
     }
     return foundName;
 }
 
+std::vector<std::string> SdCard::listSubdirectories(const std::string& dirPath)
+{
+    std::vector<std::string> directories;
+    DIR* dir = opendir(mountPath(mDisplay, dirPath).c_str());
+    if (dir == nullptr)
+    {
+        log_w("Could not open directory %s", dirPath.c_str());
+        return directories;
+    }
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != nullptr)
+    {
+        std::string entryName(entry->d_name);
+        if (entryName == "." || entryName == "..")
+        {
+            continue;
+        }
+        std::string entryPath = mountPath(mDisplay, dirPath) + "/" + entryName;
+        struct stat entryStats;
+        if (stat(entryPath.c_str(), &entryStats) == 0 && S_ISDIR(entryStats.st_mode))
+        {
+            directories.emplace_back(entryName);
+        }
+    }
+    closedir(dir);
+    return directories;
+}
 bool SdCard::fileExists(const std::string& filePath)
 {
     if (!mInitialized)
@@ -105,27 +117,24 @@ bool SdCard::fileExists(const std::string& filePath)
         log_w("Cannot read file because the SD Card could not be initialized");
         return false;
     }
-    return mFileSystem.exists(filePath.c_str());
+    return access(mountPath(mDisplay, filePath).c_str(), F_OK) == 0;
 }
 
-bool SdCard::openFile(const std::string& filePath, oflag_t openFlags)
+bool SdCard::openFile(const std::string& filePath, bool readOnly)
 {
     log_i("Opening file %s", filePath.c_str());
     if (!fileExists(filePath))
     {
         log_w("File does not exist");
-        if (!(openFlags & O_CREAT))
-        {
-            return false;
-        }
+        return false;
     }
-    // Default construct if not found
-    File& file = mOpenFiles[filePath];
-    if (file.isOpen())
+    FILE*& file = mOpenFiles[filePath];
+    if (file != nullptr)
     {
         return true;
     }
-    if (!file.open(filePath.c_str(), openFlags))
+    file = fopen(mountPath(mDisplay, filePath).c_str(), readOnly ? "r" : "r+");
+    if (file == nullptr)
     {
         log_w("File open error");
         mOpenFiles.erase(filePath);
@@ -134,24 +143,31 @@ bool SdCard::openFile(const std::string& filePath, oflag_t openFlags)
     return true;
 }
 
-bool SdCard::openFile(const std::string& filePath, bool readOnly)
-{
-    oflag_t openFlags = readOnly ? O_RDONLY : O_RDWR;
-    openFile(filePath, openFlags);
-}
-
 bool SdCard::openOrCreateFile(const std::string& filePath)
 {
-    openFile(filePath, (O_RDWR | O_AT_END | O_APPEND | O_CREAT));
+    log_i("Opening or creating file %s", filePath.c_str());
+    FILE*& file = mOpenFiles[filePath];
+    if (file != nullptr)
+    {
+        return true;
+    }
+    file = fopen(mountPath(mDisplay, filePath).c_str(), "a");
+    if (file == nullptr)
+    {
+        log_w("File create error");
+        mOpenFiles.erase(filePath);
+        return false;
+    }
+    return true;
 }
 
-void SdCard::closeFile(File* file)
+void SdCard::closeFile(FILE* file)
 {
     for (auto& filePair : mOpenFiles)
     {
-        if (filePair.second == *file)
+        if (filePair.second == file)
         {
-            filePair.second.close();
+            fclose(filePair.second);
             mOpenFiles.erase(filePair.first);
             return;
         }
@@ -161,11 +177,10 @@ void SdCard::closeFile(File* file)
 void SdCard::closeFile(const std::string& filePath)
 {
     auto file = mOpenFiles.find(filePath);
-    if (file !=  mOpenFiles.end())
+    if (file != mOpenFiles.end())
     {
-        file->second.close();
-        mOpenFiles.erase(filePath);
-        return;
+        fclose(file->second);
+        mOpenFiles.erase(file);
     }
 }
 
@@ -173,27 +188,40 @@ bool SdCard::writeLineInFile(const std::string& filePath, const char* lineData, 
 {
     auto file = mOpenFiles.find(filePath);
     // if file not open do nothing
-    if (file != mOpenFiles.end())
+    if (file == mOpenFiles.end() || file->second == nullptr)
     {
         return false;
     }
-    if (numBytes)
-    {
-        return file->second.write(lineData, numBytes);
-    }
-    else
-    {
-        return file->second.write(lineData);
-    }
+    size_t written = numBytes
+        ? fwrite(lineData, 1, numBytes, file->second)
+        : fwrite(lineData, 1, strlen(lineData), file->second);
+    fflush(file->second);
+    return written > 0;
 }
 
 bool SdCard::readJsonFile(JsonDocument& jsonDocument, const std::string& filePath)
 {
-    bool success = openFile(filePath);
-    if (!success) {
+    if (!fileExists(filePath))
+    {
+        log_w("File %s does not exist", filePath.c_str());
         return false;
     }
-    auto jError = deserializeJson(jsonDocument, mOpenFiles.at(filePath));
+    FILE* file = fopen(mountPath(mDisplay, filePath).c_str(), "r");
+    if (file == nullptr)
+    {
+        log_w("File open error");
+        return false;
+    }
+    std::string contents;
+    char buffer[256];
+    size_t bytesRead;
+    while ((bytesRead = fread(buffer, 1, sizeof(buffer), file)) > 0)
+    {
+        contents.append(buffer, bytesRead);
+    }
+    fclose(file);
+
+    auto jError = deserializeJson(jsonDocument, contents);
     if (jError != DeserializationError::Ok)
     {
         log_w(
@@ -201,14 +229,11 @@ bool SdCard::readJsonFile(JsonDocument& jsonDocument, const std::string& filePat
             filePath.c_str(),
             jError.c_str()
         );
-        closeFile(filePath);
         return false;
     }
     log_i("content deserialized to json object");
-    closeFile(filePath);
     return true;
 }
-
 
 bool SdCard::getFakeWeatherData(JsonDocument& apiResponse, const std::string& path)
 {
@@ -219,9 +244,9 @@ std::vector<std::string> sdcard::getPathComponents(const std::string& path)
 {
     std::vector<std::string> components;
     components.emplace_back();
-    for (auto &character : path) 
+    for (auto &character : path)
     {
-        if (character == '/' || character == '\\') 
+        if (character == '/' || character == '\\')
         {
             components.emplace_back();
             continue;
@@ -235,9 +260,12 @@ std::vector<std::string> sdcard::getPathComponents(const std::string& path)
     {
         if (iter->empty())
         {
-            components.erase(iter);
+            iter = components.erase(iter);
         }
-        ++iter;
+        else
+        {
+            ++iter;
+        }
     }
     return components;
 }

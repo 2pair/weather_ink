@@ -1,6 +1,7 @@
 #include "WeatherApi.h"
 
 #include <stdint.h>
+#include <cmath>
 #include <map>
 #include <string>
 #include <string_view>

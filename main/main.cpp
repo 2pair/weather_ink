@@ -1,10 +1,10 @@
-#if !defined(ARDUINO_ESP32_DEV) && !defined(ARDUINO_INKPLATE6V2)
-#error                                                                                                                 \
-    "Wrong board configured. Select e-radionica Inkplate6 or Soldered Inkplate6 in the boards menu."
-#endif
-
 #include <esp_attr.h>
+#include <esp_sleep.h>
+#include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+
 #include <rom/rtc.h>
 
 #include <Arduino.h>
@@ -24,10 +24,14 @@
 #include "src/WeatherTypes.h"
 #include "src/UserConfig.h"
 
+#ifndef CONFIG_INKPLATE_BOARD_INKPLATE6
+#error "Wrong board configured. Select Inkplate 6 in the Inkplate Boards menu."
+#endif
+
 constexpr auto cButtonPin = GPIO_NUM_36;
 constexpr uint32_t cMinSleepTimeSecs = 15;
 
-Inkplate gDisplay(INKPLATE_3BIT);
+Inkplate gDisplay;
 logger::Logger gLogger = logger::Logger(gDisplay);
 logger::Logger* gpLogger = &gLogger;
 RTC_NOINIT_ATTR environment::Environment gEnv;
@@ -41,31 +45,33 @@ std::pair<bool, uint32_t> updateWeather(weather::Weather& weatherData, const wea
 // Draw the data to the display.
 void draw(const weather::Weather& weatherData);
 // ISR on button press
-void IRAM_ATTR buttonReset(void*);
+void buttonReset(void* arg);
 
 void setup()
 {
-    Serial.begin(115200);
     // Very long initial timeout to safeguard against program hanging at any point
-    esp_task_wdt_init(4 * cSecondsPerMinute, true);
-    enableLoopWDT();
+    esp_task_wdt_config_t wdtConfig = {
+        .timeout_ms = 4 * cSecondsPerMinute * cMillisecondPerSecond,
+        .idle_core_mask = (1 << portNUM_PROCESSORS) - 1,
+        .trigger_panic = true,
+    };
+    esp_task_wdt_init(&wdtConfig);
+    esp_task_wdt_add(NULL);
+
+    ESP_ERROR_CHECK(gpio_install_isr_service(0));
 
     gLogger.setLogFile(logger::cLogFileName);
     gLogger.enableLogFile(true);
 
-    pinMode(cButtonPin,INPUT_PULLUP);
-    log_d("gInterruptReset is %x", gInterruptReset);
-    if (gInterruptReset == cInterruptResetCode) {
-        log_d("Device was reset by button interrupt");
-    }
-    int result = gDisplay.begin();
-    if (!result)
-    {
-        log_e("board init failure. Cannot continue. restarting device in 10 seconds...");
-        delay(10 * cMillisecondPerSecond);
-        gInterruptReset = 0;
-        esp_restart();
-    }
+    gpio_config_t buttonConfig = {
+        .pin_bit_mask = 1ULL << cButtonPin,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&buttonConfig));
+
     gDisplay.clearDisplay();
     gDisplay.setRotation(1);
 
@@ -73,18 +79,22 @@ void setup()
     userConfig.getConfigFromUser();
     environment::setEnvironmentFromFile(gEnv, "/env.json", gDisplay, userConfig);
 
-    if (!gDisplay.sdCardInit())
+    if (gDisplay.sdCardInit() != ESP_OK)
     {
         log_e("SD Card init failure. Icon's will not be available.");
     }
-    sdcard::SdCard::sleep(gDisplay);
+    gDisplay.sdCardSleep();
 
     gInterruptReset = 0;
-    attachInterruptArg(cButtonPin, buttonReset, nullptr, FALLING);
+    buttonConfig.intr_type = GPIO_INTR_NEGEDGE;
+    ESP_ERROR_CHECK(gpio_config(&buttonConfig));
+    ESP_ERROR_CHECK(gpio_isr_handler_add(cButtonPin, buttonReset, nullptr));
+
     gWeather.useFakeUpdates(gEnv.fakeApiUpdates);
     log_d("last forecast time: %d", gWeather.getLastForecastTime());
     // The weather program should always be able to finish executing in this time, restart if hung
-    esp_task_wdt_init(2 * cSecondsPerMinute, true);
+    wdtConfig.timeout_ms = 2 * cSecondsPerMinute * cMillisecondPerSecond;
+    esp_task_wdt_reconfigure(&wdtConfig);
 }
 
 void loop()
@@ -107,29 +117,12 @@ void loop()
     {
         draw(gWeather);
     }
-    /*
-    log_d("Experimental write");
-    gDisplay.setDisplayMode(INKPLATE_1BIT);
-    log_d("changed display mode");
-    delay(2000);
-    renderer::Renderer renderer(gDisplay);
-    log_d("created new renderer");
-    delay(2000);
-    renderer.drawClock(5, 750, gWeather.getDailyWeather(0).timeZone);
-    log_d("added clock data to buffer");
-    delay(2000);
-    gDisplay.partialUpdate();
-    log_d("partial update completed");
-    delay(2000);
-    */
+
     log_d("Now sleeping for %u seconds (%u minutes)...", sleepTimeSecs, (sleepTimeSecs / cSecondsPerMinute));
-    // pause to finish writing
-    delay(10);
-    Serial.end();
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_SLOW_MEM, ESP_PD_OPTION_ON);
-    esp_sleep_enable_timer_wakeup(sleepTimeSecs * cMicrosecondPerSecond);
-    sdcard::SdCard::sleep(gDisplay);
-    esp_sleep_enable_ext0_wakeup(cButtonPin, LOW);
+    esp_sleep_enable_timer_wakeup((uint64_t)sleepTimeSecs * cMicrosecondPerSecond);
+    gDisplay.sdCardSleep();
+    esp_sleep_enable_ext0_wakeup(cButtonPin, 0);
     esp_deep_sleep_start();
 }
 
@@ -138,7 +131,7 @@ std::pair<bool, uint32_t> updateWeather(weather::Weather& weatherData, const wea
     network::Network connection(gEnv.network);
     // Delay between API calls. 1 minute when reading from SD, minimum 15 minutes otherwise.
     uint32_t sleepTimeSecs =
-        gEnv.fakeApiUpdates ? cSecondsPerMinute : std::max(provider.getWeatherUpdateIntervalSeconds(), 15 * cSecondsPerMinute);
+        gEnv.fakeApiUpdates ? cSecondsPerMinute : std::max<uint32_t>(provider.getWeatherUpdateIntervalSeconds(), 15 * cSecondsPerMinute);
     log_d("Using %s API updates, with a query interval of %u seconds",
         (gEnv.fakeApiUpdates ? (const char *)"mock" : "real"),
         sleepTimeSecs
@@ -168,7 +161,7 @@ std::pair<bool, uint32_t> updateWeather(weather::Weather& weatherData, const wea
         if (retry < retries - 1)
         {
             log_i("Will retry in %lu seconds", retryDelaySeconds);
-            delay(retryDelaySeconds * cMillisecondPerSecond);
+            vTaskDelay(pdMS_TO_TICKS(retryDelaySeconds * cMillisecondPerSecond));
         }
         else
         {
@@ -185,10 +178,18 @@ void draw(const weather::Weather& weatherData)
     renderer.render();
 }
 
-void buttonReset(void*)
+void buttonReset(void* arg)
 {
     log_d("restarting due to button event");
-    delay(10);
     gInterruptReset = cInterruptResetCode;
     esp_restart();
+}
+
+extern "C" void app_main(void)
+{
+    setup();
+    while (true)
+    {
+        loop();
+    }
 }

@@ -3,6 +3,7 @@
 #include <vector>
 
 #include <Arduino.h>
+#include <esp32-hal-log.h>
 
 #include "DailyWeather.h"
 #include "TimeUtils.h"
