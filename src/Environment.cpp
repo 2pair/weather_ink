@@ -87,28 +87,34 @@ void environment::setEnvironmentFromFile(
             std::string city;
             const JsonArray& locations = envFile["locations"];
             size_t locationIndex = userConfig.getLocationIndex();
+            bool validCity = true;
             if (locations.isNull() || locationIndex >= locations.size())
             {
                 log_w("given location index is out of bounds, using default city.");
-                city = cCity;
-                env.location.latitude = cLatitude;
-                env.location.longitude = cLongitude;
+                validCity = false;
             }
             else
             {
                 auto location = locations[locationIndex];
-                city = location["city"] | cCity;
+                city = location["name"] | "Unknown";
                 env.location.latitude = location["latitude"] | cLatitude;
                 env.location.longitude = location["longitude"] | cLongitude;
                 log_i("city changed to %s at index %d", city.c_str(), locationIndex);
                 if (
-                    !(location.containsKey("city")
+                    !(location.containsKey("name")
                     && location.containsKey("latitude")
                     && location.containsKey("longitude"))
                 )
                 {
-                    log_w("Location object was missing one or more required keys");
+                    log_w("Location object was missing one or more required keys, using default city.");
+                    validCity = false;
                 }
+            }
+            if (!validCity)
+            {
+                city = cCity;
+                env.location.latitude = cLatitude;
+                env.location.longitude = cLongitude;
             }
             strlcpy(env.location.name, city.c_str(), cCityLength);
         }
