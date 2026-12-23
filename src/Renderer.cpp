@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <string>
-#include <WString.h>
 #include <numeric>
 
 #include <esp32-hal-log.h>
@@ -537,6 +536,30 @@ void Renderer::drawLastUpdated(size_t x, size_t y, int8_t timeZone)
     mDisplay.println(LastUpdated.data());
 }
 
+void Renderer::drawClock(size_t x, size_t y, int8_t timeZone)
+{
+    mDisplay.setTextColor(BLACK, WHITE);
+    mDisplay.setFont(&PatrickHand_Regular26pt7b);
+    mDisplay.setTextSize(1);
+
+    auto nowSecs = timeutils::localTime(timeZone);
+    tm timeData;
+    gmtime_r(&nowSecs, &timeData);
+    std::array<char, 9> currentTimeBuf;
+    strftime(currentTimeBuf.data(), currentTimeBuf.size(), "%I:%M %p", &timeData);
+    std::string currentTime(currentTimeBuf.data());
+    if (currentTime.front() == '0')
+    {
+        currentTime.erase(currentTime.begin());
+    }
+
+    uint16_t txtW, txtH;
+    std::tie(txtW, txtH) = getTextDimensions(currentTime);
+    mDisplay.fillRect(x, y, x + txtW, y + txtH, WHITE);
+    mDisplay.setCursor(x, y + txtH);
+    log_d("The time is: %s", currentTime.c_str());
+    mDisplay.println(currentTime.c_str());
+}
 
 std::pair<uint16_t, uint16_t> Renderer::getTextDimensions(const std::string& text) const
 {

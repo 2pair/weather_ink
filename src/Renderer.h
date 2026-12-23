@@ -57,6 +57,8 @@ class Renderer {
             const size_t lineSpacing
         );
 
+        void drawClock(size_t x, size_t y, int8_t timeZone);
+
     private:
         // Draws the current weather conditions in  300 wide by 600 high area
         // (x, y) is the coordinate of the top left corner of the box

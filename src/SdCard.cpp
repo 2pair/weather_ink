@@ -13,7 +13,6 @@ using namespace sdcard;
 SdCard::SdCard(Inkplate& display)
     :   mDisplay(display),
         mInitialized(false),
-        mFileOpen(false),
         mFileSystem(display.getSdFat())
 {
     mInitialized = static_cast<bool>(display.sdCardInit());
@@ -25,9 +24,9 @@ SdCard::SdCard(Inkplate& display)
 
 SdCard::~SdCard()
 {
-    if (mFileOpen)
+    for (auto& filePair : mOpenFiles)
     {
-        mFile.close();
+        filePair.second.close();
     }
     sleep(mDisplay);
 }
@@ -109,32 +108,83 @@ bool SdCard::fileExists(const std::string& filePath)
     return mFileSystem.exists(filePath.c_str());
 }
 
-
-bool SdCard::openFile(const std::string& filePath)
+bool SdCard::openFile(const std::string& filePath, oflag_t openFlags)
 {
-    if (mFileOpen)
-    {
-        log_i("Closing open file before opening %s", filePath.c_str());
-        if (!mFile.close())
-        {
-            log_w("Failed to close file!");
-        }
-    }
-
     log_i("Opening file %s", filePath.c_str());
     if (!fileExists(filePath))
     {
         log_w("File does not exist");
-        return false;
+        if (!(openFlags & O_CREAT))
+        {
+            return false;
+        }
     }
-
-    if (!mFile.open(filePath.c_str(), O_RDONLY))
+    // Default construct if not found
+    File& file = mOpenFiles[filePath];
+    if (file.isOpen())
+    {
+        return true;
+    }
+    if (!file.open(filePath.c_str(), openFlags))
     {
         log_w("File open error");
+        mOpenFiles.erase(filePath);
         return false;
     }
-    mFileOpen = true;
     return true;
+}
+
+bool SdCard::openFile(const std::string& filePath, bool readOnly)
+{
+    oflag_t openFlags = readOnly ? O_RDONLY : O_RDWR;
+    openFile(filePath, openFlags);
+}
+
+bool SdCard::openOrCreateFile(const std::string& filePath)
+{
+    openFile(filePath, (O_RDWR | O_AT_END | O_APPEND | O_CREAT));
+}
+
+void SdCard::closeFile(File* file)
+{
+    for (auto& filePair : mOpenFiles)
+    {
+        if (filePair.second == *file)
+        {
+            filePair.second.close();
+            mOpenFiles.erase(filePair.first);
+            return;
+        }
+    }
+}
+
+void SdCard::closeFile(const std::string& filePath)
+{
+    auto file = mOpenFiles.find(filePath);
+    if (file !=  mOpenFiles.end())
+    {
+        file->second.close();
+        mOpenFiles.erase(filePath);
+        return;
+    }
+}
+
+bool SdCard::writeLineInFile(const std::string& filePath, const char* lineData, size_t numBytes)
+{
+    auto file = mOpenFiles.find(filePath);
+    // if file not open do nothing
+    if (file != mOpenFiles.end())
+    {
+        return false;
+    }
+    if (numBytes)
+    {
+        return file->second.write(lineData, numBytes);
+    }
+    else
+    {
+        return file->second.write(lineData);
+    }
 }
 
 bool SdCard::readJsonFile(JsonDocument& jsonDocument, const std::string& filePath)
@@ -143,7 +193,7 @@ bool SdCard::readJsonFile(JsonDocument& jsonDocument, const std::string& filePat
     if (!success) {
         return false;
     }
-    auto jError = deserializeJson(jsonDocument, mFile);
+    auto jError = deserializeJson(jsonDocument, mOpenFiles.at(filePath));
     if (jError != DeserializationError::Ok)
     {
         log_w(
@@ -151,9 +201,11 @@ bool SdCard::readJsonFile(JsonDocument& jsonDocument, const std::string& filePat
             filePath.c_str(),
             jError.c_str()
         );
+        closeFile(filePath);
         return false;
     }
     log_i("content deserialized to json object");
+    closeFile(filePath);
     return true;
 }
 
@@ -167,8 +219,10 @@ std::vector<std::string> sdcard::getPathComponents(const std::string& path)
 {
     std::vector<std::string> components;
     components.emplace_back();
-    for (auto &character : path) {
-        if (character == '/' || character == '\\') {
+    for (auto &character : path) 
+    {
+        if (character == '/' || character == '\\') 
+        {
             components.emplace_back();
             continue;
         }
