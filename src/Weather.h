@@ -25,7 +25,7 @@ namespace weather
 class Weather
 {
     public:
-        Weather(Inkplate& display);
+        Weather(Inkplate*& display);
 
         bool updateCurrent(
             network::Network& connection,
@@ -73,7 +73,7 @@ class Weather
     private:
         daily_forecast mForecast;
         hourly_forecast mHourlyForecast;
-        Inkplate& mDisplay;
+        Inkplate*& mDisplay;
         time_t mLastForecastTime;
         bool mFakeUpdates;
 };

@@ -19,7 +19,6 @@
 #include "TimeUtils.h"
 #include "Environment.h"
 
-
 using namespace network;
 
 // Global variables for connection maintenance
@@ -28,7 +27,7 @@ uint8_t connectionAttempts;
 static constexpr uint8_t cMaxConnectionAttempts = 5;
 static constexpr uint16_t cHttpResponseBufferSize = 4096;
 
-Network::Network(const environment::Network& networkInfo)
+Network::Network(const environment::Network &networkInfo)
 {
     connectionAttempts = 0;
     // Waiting improves reliability of first connection attempt
@@ -49,8 +48,8 @@ Network::Network(const environment::Network& networkInfo)
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 
     wifi_config_t stationConfig = {};
-    strlcpy((char*)stationConfig.sta.ssid, networkInfo.ssid, sizeof(stationConfig.sta.ssid));
-    strlcpy((char*)stationConfig.sta.password, networkInfo.pass, sizeof(stationConfig.sta.password));
+    strlcpy((char *)stationConfig.sta.ssid, networkInfo.ssid, sizeof(stationConfig.sta.ssid));
+    strlcpy((char *)stationConfig.sta.password, networkInfo.pass, sizeof(stationConfig.sta.password));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &stationConfig));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_connect());
@@ -69,7 +68,8 @@ Network::~Network()
     shutDown();
 }
 
-void Network::shutDown() {
+void Network::shutDown()
+{
     log_i("Shutting down network connection");
     connectionActive = false;
     esp_wifi_disconnect();
@@ -82,10 +82,8 @@ void Network::shutDown() {
 bool Network::isConnected()
 {
     esp_netif_ip_info_t ipInfo;
-    esp_netif_t* staInterface = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    return staInterface != nullptr
-        && esp_netif_get_ip_info(staInterface, &ipInfo) == ESP_OK
-        && ipInfo.ip.addr != 0;
+    esp_netif_t *staInterface = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    return staInterface != nullptr && esp_netif_get_ip_info(staInterface, &ipInfo) == ESP_OK && ipInfo.ip.addr != 0;
 }
 
 bool Network::waitForConnection(const uint8_t waitTimeSec)
@@ -93,7 +91,8 @@ bool Network::waitForConnection(const uint8_t waitTimeSec)
     size_t delayMs = 1000;
     log_i("Waiting for WIFI connection");
     auto startTime = esp_timer_get_time();
-    while (esp_timer_get_time() - startTime < (int64_t)waitTimeSec * cMicrosecondPerSecond) {
+    while (esp_timer_get_time() - startTime < (int64_t)waitTimeSec * cMicrosecondPerSecond)
+    {
         if (isConnected())
         {
             log_i(" success");
@@ -107,7 +106,7 @@ bool Network::waitForConnection(const uint8_t waitTimeSec)
     return false;
 }
 
-bool Network::getApiResponse(JsonDocument& apiResponse, const std::string& url)
+bool Network::getApiResponse(JsonDocument &apiResponse, const std::string &url)
 {
     if (!isConnected())
     {
@@ -129,7 +128,13 @@ bool Network::getApiResponse(JsonDocument& apiResponse, const std::string& url)
         log_w("Could not create HTTP client for url: %s", url.c_str());
         return false;
     }
-    esp_err_t clientError = esp_http_client_perform(client);
+    // esp_http_client_perform() drains the response body internally, so open the
+    // request and read the body manually to actually capture it.
+    esp_err_t clientError = esp_http_client_open(client, 0);
+    if (clientError == ESP_OK)
+    {
+        esp_http_client_fetch_headers(client);
+    }
     int httpCode = esp_http_client_get_status_code(client);
     bool validData = false;
     if (clientError == ESP_OK && httpCode == 200)
@@ -149,11 +154,11 @@ bool Network::getApiResponse(JsonDocument& apiResponse, const std::string& url)
             log_w(
                 "deserializeJson() failed for url: %s error: %s",
                 url.c_str(),
-                error.c_str()
-            );
+                error.c_str());
             validData = false;
         }
-        else {
+        else
+        {
             log_i("Data has been deserialized");
             log_d("size %d", apiResponse.size());
             validData = true;
@@ -161,9 +166,10 @@ bool Network::getApiResponse(JsonDocument& apiResponse, const std::string& url)
     }
     else
     {
-        log_w("HTTP request failed for url: %s error: %s", url.c_str(), esp_err_to_name(clientError));
+        log_w("HTTP request failed for url: %s error: %s status: %d", url.c_str(), esp_err_to_name(clientError), httpCode);
     }
 
+    esp_http_client_close(client);
     esp_http_client_cleanup(client);
     return validData;
 }
@@ -178,7 +184,8 @@ void Network::setTimeNTP()
 
     log_i("Waiting for NTP time sync: ");
     time_t nowSecs;
-    do {
+    do
+    {
         // Wait for time to be set
         vTaskDelay(pdMS_TO_TICKS(1000));
         nowSecs = time(nullptr);
@@ -188,28 +195,28 @@ void Network::setTimeNTP()
     tm timeData;
     nowSecs = time(nullptr);
     gmtime_r(&nowSecs, &timeData);
-    std::array<char, 27>  timeStr;
+    std::array<char, 27> timeStr;
     strftime(timeStr.data(), timeStr.size(), "%a %d %b %Y, %T", &timeData);
     log_i("Current time UTC: %s", timeStr.data());
     log_d("Disabling NTP");
     esp_sntp_stop();
 }
 
-void Network::handleWifiEvent(void* handlerArg, esp_event_base_t eventBase, int32_t eventId, void* eventData)
+void Network::handleWifiEvent(void *handlerArg, esp_event_base_t eventBase, int32_t eventId, void *eventData)
 {
     log_d("Wifi event base %s id %d", eventBase, (int)eventId);
     bool connectionFailure = false;
     switch (eventId)
     {
-        case WIFI_EVENT_STA_CONNECTED:
-            connectionFailure = false;
-            break;
-        case WIFI_EVENT_STA_DISCONNECTED:
-            connectionFailure = true;
-            break;
-        default:
-            // do nothing in all other cases
-            break;
+    case WIFI_EVENT_STA_CONNECTED:
+        connectionFailure = false;
+        break;
+    case WIFI_EVENT_STA_DISCONNECTED:
+        connectionFailure = true;
+        break;
+    default:
+        // do nothing in all other cases
+        break;
     }
     log_d("connectionActive is %s", (connectionActive) ? "true" : "false");
     log_d("connectionFailure is %s", (connectionFailure) ? "true" : "false");
@@ -228,7 +235,7 @@ void Network::handleWifiEvent(void* handlerArg, esp_event_base_t eventBase, int3
     }
 }
 
-void Network::handleIpEvent(void* handlerArg, esp_event_base_t eventBase, int32_t eventId, void* eventData)
+void Network::handleIpEvent(void *handlerArg, esp_event_base_t eventBase, int32_t eventId, void *eventData)
 {
     connectionAttempts = 0;
     log_v("connection fully established, clearing connection attempts counter");

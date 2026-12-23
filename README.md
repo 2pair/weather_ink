@@ -5,18 +5,19 @@ The API requires using an API key, this can either be specified in a head file o
 
 You might wonder why I implemented more than one weather provider, or why there is so much complexity in that area. The simple answer is that each had limitations that I wasn't aware of when I started to use them. These weren't impacting me until I started adding additional features. For OpenWeatherMap I wasn't able to get moon phase data for free and for WeatherApi I needed four days of forecast but the free tier (after the trial expires) only allows three days of forecast. However that was solvable by just calling the API more, 5x per refresh update. The incomplete OpenWeatherMap code is left as-is, in case it is useful down the road.
 
-I also made one modification to the Inkplate code, which probably needs to be done in the local environment in order for the code to run. Namely, the function signature of `getSdFat()` was changed to `SdFat& System::getSdFat()` so that it would return a reference instead of a copy. I say 'probably' instead of 'definitely' because there might actually be enough memory on the board that it doesn't matter.
+The project uses the official Soldered Inkplate ESP-IDF component. A devcontainer configuration file is provided that installs all the dependencies and configures the environment.
 
 Dependencies:
-ArduinoJson  (v17.0.4)
-InkplateLibrary (v10.0.0)
-PNGdec (1.0.3)
-c11 and c++11
+- ESP-IDF (tested with v6.1.1)
+- Inkplate ESP-IDF component (v1.2.0)
+- ArduinoJson (v7.4.3)
+- C23 and C++26
 
-Tested with VS Code with Arduino-CLI extension (rip) on Windows 11 and MacOS 14
+Builds and flashes with the ESP-IDF toolchain (`idf.py`). `scripts/validate.sh` combines both then captures the board boot and prints a validation summary.
 
 Font attribution:
 https://fonts.google.com/specimen/Patrick+Hand
+
 Special thanks to the author of gfx font customizer (https://github.com/tchapi/Adafruit-GFX-Font-Customiser), which enabled extending the font files to include degree symbols
-Inkplate library:
-https://github.com/SolderedElectronics/Inkplate-Arduino-library?tab=readme-ov-file
+
+Inkplate library: https://github.com/SolderedElectronics/Inkplate-ESP-IDF-component

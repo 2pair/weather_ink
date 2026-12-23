@@ -44,7 +44,7 @@ class SdCard
 
         static void sleep(Inkplate& display);
 
-        FILE* getFileHandle(const std::string& filePath) {return mOpenFiles.at(filePath);};
+        FILE* getFileHandle(const std::string& filePath) { auto it = mOpenFiles.find(filePath); return it == mOpenFiles.end() ? nullptr : it->second; };
 
     private:
         Inkplate& mDisplay;

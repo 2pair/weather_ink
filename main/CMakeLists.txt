@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "main.cpp"
+        "../src/app.cpp"
         "../src/BatteryGuage.cpp"
         "../src/DailyWeather.cpp"
         "../src/Environment.cpp"
