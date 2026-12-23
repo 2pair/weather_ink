@@ -2,6 +2,7 @@
 
 #include "../DailyWeather.h"
 #include "../SdCard.h"
+#include <esp32-hal-log.h>
 #include "../Network.h"
 #include "../Environment.h"
 

@@ -1,0 +1,22 @@
+{
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2.7.2": {
+      "version": "2.7.2",
+      "resolved": "ghcr.io/devcontainers/features/common-utils@sha256:08e5a6ad4b672301c2010944217aeea4f428a87f4349d9bbf8bc97211238674b",
+      "integrity": "sha256:08e5a6ad4b672301c2010944217aeea4f428a87f4349d9bbf8bc97211238674b"
+    },
+    "ghcr.io/helpers4/devcontainer/cline-dev:1.1.0": {
+      "version": "1.1.0",
+      "resolved": "ghcr.io/helpers4/devcontainer/cline-dev@sha256:d83d87eca9bbef8b86ffd6e95ab240de39b6c3055beca391f2d8e612da1d933b",
+      "integrity": "sha256:d83d87eca9bbef8b86ffd6e95ab240de39b6c3055beca391f2d8e612da1d933b",
+      "dependsOn": [
+        "ghcr.io/helpers4/devcontainer/helpers4-common:1"
+      ]
+    },
+    "ghcr.io/helpers4/devcontainer/helpers4-common:1": {
+      "version": "1.2.5",
+      "resolved": "ghcr.io/helpers4/devcontainer/helpers4-common@sha256:2f2d69a331e533017ef9180d67713dc0a288882076bfa4e47016003cb4e643ba",
+      "integrity": "sha256:2f2d69a331e533017ef9180d67713dc0a288882076bfa4e47016003cb4e643ba"
+    }
+  }
+}

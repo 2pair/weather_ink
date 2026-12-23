@@ -18,9 +18,9 @@ int logger::log(const char *fmt, va_list args)
 }
 
 Logger::Logger(Inkplate& display)
-    :   mLogToFile(false),
+    :   cBaseLogger(esp_log_set_vprintf(log)),
         mSdCard(display),
-        cBaseLogger(esp_log_set_vprintf(log))
+        mLogToFile(false)
 {}
 
 Logger::~Logger()
@@ -47,7 +47,7 @@ void Logger::enableLogFile(bool enabled)
 void Logger::logToFile(const char* fmt, va_list args)
 {
     auto file = mSdCard.getFileHandle(mFileName);
-    if (!file.isOpen()) {
+    if (file == nullptr) {
         return;
     }
 
@@ -55,5 +55,5 @@ void Logger::logToFile(const char* fmt, va_list args)
     std::vector<char> strBuf(required_size + 1);
     vsnprintf(strBuf.data(), required_size + 1, fmt, args);
     strBuf.back() = '\n';
-    file.write(strBuf.data());
+    mSdCard.writeLineInFile(mFileName, strBuf.data(), strBuf.size());
 }

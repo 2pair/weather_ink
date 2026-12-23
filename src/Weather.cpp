@@ -13,7 +13,7 @@
 
 using namespace weather;
 
-Weather::Weather(Inkplate& display)
+Weather::Weather(Inkplate*& display)
     :   mDisplay(display),
         mFakeUpdates(false)
 {
@@ -25,7 +25,7 @@ bool Weather::updateCurrent(network::Network& connection, const weatherprovider:
     time_t updatedTime;
     if (mFakeUpdates)
     {
-        sdcard::SdCard card(mDisplay);
+        sdcard::SdCard card(*mDisplay);
         updatedTime = provider.getCurrentWeather(mForecast[0], card);
     }
     else
@@ -40,7 +40,7 @@ bool Weather::updateHourly(network::Network& connection, const weatherprovider::
     time_t updatedTime;
     if (mFakeUpdates)
     {
-        sdcard::SdCard card(mDisplay);
+        sdcard::SdCard card(*mDisplay);
         updatedTime = provider.getHourlyWeather(mHourlyForecast, card);
     }
     else
@@ -55,7 +55,7 @@ bool Weather::updateForecast(network::Network& connection, const weatherprovider
     time_t updatedTime;
     if (mFakeUpdates)
     {
-        sdcard::SdCard card(mDisplay);
+        sdcard::SdCard card(*mDisplay);
         updatedTime = provider.getForecastedWeather(mForecast, card);
     }
     else

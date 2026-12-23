@@ -1,0 +1,87 @@
+{
+	"name": "ESP32 (ESP-IDF)",
+	// Official Espressif image: ESP-IDF + all chip toolchains + prepared Python
+	// venv; its entrypoint sources export.sh, so IDF_PATH and friends are set in
+	// every shell. release-v6.1 tracks the stable release/v6.1 branch; "latest"
+	// tracks master (avoid for day-to-day work).
+	"image": "espressif/idf:release-v6.1",
+	// The image defines no non-root user; root keeps serial-port access
+	// frictionless (nodes are root:dialout 0660 on the host).
+	"remoteUser": "root",
+	// USB does not cross into a container by default — the board's serial port
+	// must be granted explicitly. These cgroup rules allow any /dev/ttyUSB*
+	// (major 188: FTDI/CP210x/CH340 bridge chips) and /dev/ttyACM* (major 207:
+	// native USB-Serial-JTAG on ESP32-S2/S3/C3). Combined with the /dev bind
+	// below, any board works whichever node it lands on, and replugging does
+	// not require rebuilding the container. Tighter alternative: replace both
+	// rules with e.g. "--device=/dev/ttyUSB0" (fails at startup if the node is
+	// absent); blunt alternative: "--privileged".
+	"runArgs": [
+		// Real UARTs exist only on a native Linux host; WSL2's /dev/ttyS*
+		// nodes have no backend (opens fail with EIO). On WSL2, grant the
+		// board via usbipd-win (lands as /dev/ttyUSB*) or a TCP serial
+		// bridge (rfc2217://host.docker.internal:PORT).
+		"--device-cgroup-rule=c 4:* rmw",
+		// usb-serial; FTDI/CP210x/CH340 bridges, incl. usbipd-win attach
+		"--device-cgroup-rule=c 188:* rmw",
+		// native USB-Serial-JTAG
+		"--device-cgroup-rule=c 207:* rmw"
+	],
+	"mounts": [
+		// Exposes the host device nodes so the cgroup rules above can be used.
+		{
+			"type": "bind",
+			"source": "/dev",
+			"target": "/dev"
+		},
+		// Keep VS Code extensions across container rebuilds.
+		{
+			"type": "volume",
+			"source": "esp32-vscode-extensions",
+			"target": "/root/.vscode-server/extensions"
+		},
+		{
+			"type": "bind",
+			"source": "${localWorkspaceFolder}/.cline",
+			"target": "/root/.cline"
+		}
+	],
+	// Pin Cline's data root so it never depends on $HOME resolving elsewhere.
+	// Declare the IDF environment here because the image entrypoint only
+	// exports it for processes it launches itself; containerEnv reaches every
+	// shell (terminals, tasks, exec sessions). If the image rotates toolchain
+	// versions and these paths go stale, refresh with $IDF_PATH/export.sh.
+	"containerEnv": {
+		"CLINE_DIR": "/root/.cline",
+		"ESP_IDF_VERSION": "6.1",
+		"ESP_ROM_ELF_DIR": "/opt/esp/tools/esp-rom-elfs/20260528/",
+		"IDF_PYTHON_ENV_PATH": "/opt/esp/python_env/idf6.1_py3.12_env",
+		"PATH": "/opt/esp/python_env/idf6.1_py3.12_env/bin:/opt/esp/idf/tools:/opt/esp/tools/xtensa-esp-elf/esp-15.2.0_20251204/xtensa-esp-elf/bin:/opt/esp/tools/cmake/4.0.3/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin"
+	},
+	"customizations": {
+		"vscode": {
+			"settings": {
+				// Point the ESP-IDF extension at the copy baked into the image;
+				// all values come from the environment export.sh set up.
+				"idf.espIdfPath": "${env:IDF_PATH}",
+				"idf.toolsPath": "${env:IDF_TOOLS_PATH}",
+				"idf.pythonBinPath": "${env:IDF_PYTHON_ENV_PATH}/bin/python",
+				"idf.customExtraPaths": "${env:PATH}",
+				"idf.gitPath": "/usr/bin/git"
+			},
+			"extensions": [
+				"espressif.esp-idf-extension",
+				"ms-vscode.cpptools",
+				"ms-vscode.cpptools-extension-pack"
+			]
+		}
+	},
+	"features": {
+		"ghcr.io/helpers4/devcontainer/cline-dev:1.1.0": {},
+		"ghcr.io/devcontainers/features/common-utils:2.7.2": {
+			"configureZshAsDefaultShell": true
+		}
+	},
+	// Smoke test: the IDF environment declared in containerEnv is on PATH.
+	"postCreateCommand": "idf.py --version"
+}

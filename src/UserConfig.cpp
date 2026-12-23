@@ -1,6 +1,8 @@
 #include "UserConfig.h"
 
 #include <driver/gpio.h>
+#include <esp32-hal-log.h>
+#include <esp_sleep.h>
 #include <rom/rtc.h>
 #include <Inkplate.h>
 
@@ -55,12 +57,20 @@ UserConfig::~UserConfig()
 
 void UserConfig::enableButtonInterrupt()
 {
-    attachInterruptArg(mButtonPin, wakeupCallback, this, FALLING);
+    gpio_config_t buttonConfig = {
+        .pin_bit_mask = 1ULL << mButtonPin,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_NEGEDGE,
+    };
+    gpio_config(&buttonConfig);
+    gpio_isr_handler_add(mButtonPin, wakeupCallback, this);
 }
 
 void UserConfig::disableButtonInterrupt()
 {
-    detachInterrupt(mButtonPin);
+    gpio_isr_handler_remove(mButtonPin);
 }
 
 bool UserConfig::configUpdated() const
@@ -117,7 +127,7 @@ void UserConfig::getConfigFromUser()
 {
     log_d("Userconfig state machine start");
     auto prevDisplayMode = mDisplay.getDisplayMode();
-    mDisplay.setDisplayMode(INKPLATE_1BIT);
+    mDisplay.setDisplayMode(BLACK_AND_WHITE);
     while(mState != State::Terminate)
     {
         mState = mNextState;
@@ -254,7 +264,7 @@ void UserConfig::stateWaitForLocation()
 {
     log_d("User Config state machine in state Wait For Location");
     esp_sleep_enable_timer_wakeup(cWaitTime);
-    esp_sleep_enable_ext0_wakeup(mButtonPin, LOW);
+    esp_sleep_enable_ext0_wakeup(mButtonPin, 0);
     esp_light_sleep_start();
     if (mButtonPressed)
     {
@@ -301,7 +311,7 @@ void UserConfig::stateWaitForUnit()
     log_d("User Config state machine in state Wait For Unit");
     // Sleep 0.500 seconds
     esp_sleep_enable_timer_wakeup(cWaitTime);
-    esp_sleep_enable_ext0_wakeup(mButtonPin, LOW);
+    esp_sleep_enable_ext0_wakeup(mButtonPin, 0);
     esp_light_sleep_start();
     if (mButtonPressed)
     {

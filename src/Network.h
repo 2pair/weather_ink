@@ -2,8 +2,9 @@
 
 #include <stdint.h>
 
-#include <WiFiGeneric.h>
 #include <ArduinoJson.h>
+#include <esp_err.h>
+#include <esp_event.h>
 
 namespace environment {
   struct Network;
@@ -25,14 +26,13 @@ class Network
     bool getApiResponse(JsonDocument& apiResponse, const std::string& url);
 
   private:
-    wifi_event_id_t mEventId;
-
     bool waitForConnection(const uint8_t waitTimeSec);
 
     void setTimeNTP();
 
-    static void handleWiFiEvent(arduino_event_id_t event, arduino_event_info_t eventInfo);
+    static void handleWifiEvent(void* handlerArg, esp_event_base_t eventBase, int32_t eventId, void* eventData);
 
+    static void handleIpEvent(void* handlerArg, esp_event_base_t eventBase, int32_t eventId, void* eventData);
 };
 
 }
