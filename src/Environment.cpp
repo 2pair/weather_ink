@@ -13,7 +13,6 @@
 #include "SdCard.h"
 #include "UserConfig.h"
 
-
 using namespace environment;
 
 void environment::setDefaultEnvironment(Environment& env)
@@ -49,7 +48,8 @@ void environment::setEnvironmentFromFile(
         setDefaultEnvironment(env);
         env.crc = crc32_le(0, envAddr, sizeof(env) - sizeof(env.crc));
     }
-    else{
+    else
+    {
         log_d("CRCs matched, environment is valid");
     }
 
@@ -71,7 +71,7 @@ void environment::setEnvironmentFromFile(
 
     const std::string provider = envFile["providers"][0]["name"] | cProvider;
     strlcpy(env.provider.name, provider.c_str(), cProviderLength);
-    const std::string apiKey =  envFile["providers"][0]["apiKey"] | cApiKey;
+    const std::string apiKey = envFile["providers"][0]["apiKey"] | cApiKey;
     strlcpy(env.provider.apiKey, apiKey.c_str(), cApiKeyLength);
     log_d("Provider set to: %s", env.provider.name);
 
@@ -117,6 +117,14 @@ void environment::setEnvironmentFromFile(
         {
             env.metricUnits = userConfig.getUseMetric();
         }
+        /*// rethink this. It will replace the current units setting when updating the location.
+        // Do we want to update the file?
+        else
+        {
+            std::string units = envFile["units"] | (cMetricUnits ? "metric" : "imperial");
+            env.metricUnits =  units == "metric" ? true : false;
+        }
+        */
     }
 
     // Set CRC for updated environment
@@ -138,7 +146,7 @@ std::vector<std::string> environment::GetListFromFile(
     {
         const JsonArray& jsonItems = envFile[listName];
         log_d("%s list has %d items", listName.c_str(), jsonItems.size());
-        for (size_t i=0; i<jsonItems.size(); i++)
+        for (size_t i = 0; i < jsonItems.size(); i++)
         {
             const std::string item = jsonItems[i]["name"];
             items.emplace_back(item);

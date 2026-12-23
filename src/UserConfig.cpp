@@ -116,6 +116,8 @@ void UserConfig::populateLocations()
 void UserConfig::getConfigFromUser()
 {
     log_d("Userconfig state machine start");
+    auto prevDisplayMode = mDisplay.getDisplayMode();
+    mDisplay.setDisplayMode(INKPLATE_1BIT);
     while(mState != State::Terminate)
     {
         mState = mNextState;
@@ -153,6 +155,7 @@ void UserConfig::getConfigFromUser()
 
         mButtonPressed = false;
     }
+    mDisplay.setDisplayMode(prevDisplayMode);
 }
 
 void UserConfig::stateInitialize()
